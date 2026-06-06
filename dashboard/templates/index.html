@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Real-Time Feature Pipeline Dashboard</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.min.js"></script>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #0d1117;
+            color: #c9d1d9;
+            min-height: 100vh;
+        }
+        header {
+            background: #161b22;
+            border-bottom: 1px solid #30363d;
+            padding: 16px 24px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        header h1 { font-size: 1.4rem; color: #58a6ff; }
+        .status-dot {
+            width: 10px; height: 10px;
+            border-radius: 50%;
+            background: #3fb950;
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.4; }
+        }
+        .container { padding: 24px; max-width: 1400px; margin: 0 auto; }
+
+        /* Metrics Cards */
+        .metrics-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 16px;
+            margin-bottom: 24px;
+        }
+        .metric-card {
+            background: #161b22;
+            border: 1px solid #30363d;
+            border-radius: 8px;
+            padding: 20px;
+        }
+        .metric-card h3 { font-size: 0.75rem; color: #8b949e; text-transform: uppercase; margin-bottom: 8px; }
+        .metric-value { font-size: 2rem; font-weight: bold; color: #58a6ff; }
+        .metric-unit { font-size: 0.75rem; color: #8b949e; }
+        .metric-card.warning .metric-value { color: #f0883e; }
+        .metric-card.danger .metric-value { color: #f85149; }
+        .metric-card.success .metric-value { color: #3fb950; }
+
+        /* Main Grid */
+        .main-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 24px;
+        }
+        @media (max-width: 900px) { .main-grid { grid-template-columns: 1fr; } }
+
+        .panel {
+            background: #161b22;
+            border: 1px solid #30363d;
+            border-radius: 8px;
+            padding: 20px;
+        }
+        .panel h2 { font-size: 1rem; color: #c9d1d9; margin-bottom: 16px; border-bottom: 1px solid #30363d; padding-bottom: 12px; }
+
+        /* Entity Viewer */
+        .search-row { display: flex; gap: 8px; margin-bottom: 16px; }
+        .search-row input {
+            flex: 1;
+            background: #0d1117;
+            border: 1px solid #30363d;
+            color: #c9d1d9;
+            padding: 8px 12px;
+            border-radius: 6px;
+            font-size: 0.9rem;
+        }
+        .search-row input:focus { outline: none; border-color: #58a6ff; }
+        .search-row button {
+            background: #238636;
+            color: white;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 0.9rem;
+        }
+        .search-row button:hover { background: #2ea043; }
+
+        .feature-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+        .feature-table th { text-align: left; padding: 8px; color: #8b949e; border-bottom: 1px solid #21262d; font-weight: 500; }
+        .feature-table td { padding: 8px; border-bottom: 1px solid #21262d; }
+        .feature-table tr:hover td { background: #1c2128; }
+        .badge {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 12px;
+            font-size: 0.75rem;
+            font-weight: 500;
+        }
+        .badge-fresh { background: #1a4a2e; color: #3fb950; }
+        .badge-stale { background: #4a2c1a; color: #f0883e; }
+        .badge-old { background: #4a1a1a; color: #f85149; }
+
+        /* Live Event Feed */
+        .event-feed {
+            height: 300px;
+            overflow-y: auto;
+            font-size: 0.8rem;
+            font-family: monospace;
+        }
+        .event-item {
+            padding: 6px 8px;
+            border-bottom: 1px solid #21262d;
+            display: flex;
+            gap: 8px;
+            align-items: baseline;
+        }
+        .event-time { color: #8b949e; flex-shrink: 0; }
+        .event-entity { color: #58a6ff; flex-shrink: 0; }
+        .event-feature { color: #3fb950; flex-shrink: 0; }
+        .event-value { color: #f0883e; }
+
+        /* Freshness Panel */
+        .freshness-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+        .freshness-item {
+            background: #0d1117;
+            border: 1px solid #30363d;
+            border-radius: 6px;
+            padding: 12px;
+        }
+        .freshness-item h4 { font-size: 0.8rem; color: #8b949e; margin-bottom: 4px; }
+        .freshness-time { font-size: 1.4rem; font-weight: bold; }
+        .freshness-fresh { color: #3fb950; }
+        .freshness-stale { color: #f0883e; }
+
+        /* Quick users */
+        .quick-users { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+        .quick-btn {
+            background: #21262d;
+            border: 1px solid #30363d;
+            color: #8b949e;
+            padding: 4px 10px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 0.75rem;
+        }
+        .quick-btn:hover { border-color: #58a6ff; color: #58a6ff; }
+    </style>
+</head>
+<body>
+<header>
+    <div class="status-dot" id="connectionDot"></div>
+    <h1>⚡ Real-Time Feature Pipeline</h1>
+    <span id="connectionStatus" style="color:#8b949e;font-size:0.85rem;">Connecting...</span>
+</header>
+
+<div class="container">
+    <!-- Metrics Row -->
+    <div class="metrics-grid">
+        <div class="metric-card success">
+            <h3>Total Features Computed</h3>
+            <div class="metric-value" id="totalFeatures">0</div>
+            <div class="metric-unit">feature records</div>
+        </div>
+        <div class="metric-card">
+            <h3>Features / Minute</h3>
+            <div class="metric-value" id="featuresPerMinute">0</div>
+            <div class="metric-unit">recent throughput</div>
+        </div>
+        <div class="metric-card warning">
+            <h3>Late Events Dropped</h3>
+            <div class="metric-value" id="lateEventsDropped">0</div>
+            <div class="metric-unit">by watermark</div>
+        </div>
+        <div class="metric-card danger">
+            <h3>Watermark Lag</h3>
+            <div class="metric-value" id="watermarkLag">—</div>
+            <div class="metric-unit">seconds behind real-time</div>
+        </div>
+        <div class="metric-card">
+            <h3>Pipeline Status</h3>
+            <div class="metric-value" id="pipelineStatus" style="font-size:1.2rem;">Starting</div>
+            <div class="metric-unit">current state</div>
+        </div>
+    </div>
+
+    <div class="main-grid">
+        <!-- Entity Feature Viewer -->
+        <div class="panel">
+            <h2>🔍 Entity Feature Viewer</h2>
+            <div class="quick-users" id="quickUsers">
+                <span style="font-size:0.75rem;color:#8b949e;align-self:center;">Quick select: </span>
+            </div>
+            <div class="search-row">
+                <input type="text" id="entityInput" placeholder="Enter user_id (e.g. user_001) or content_id..." />
+                <button onclick="lookupEntity()">Search</button>
+            </div>
+            <div id="entityResults">
+                <p style="color:#8b949e;font-size:0.85rem;">Enter an entity ID to see its features.</p>
+            </div>
+        </div>
+
+        <!-- Feature Freshness -->
+        <div class="panel">
+            <h2>⏱️ Feature Freshness Monitor</h2>
+            <div class="freshness-grid" id="freshnessGrid">
+                <div class="freshness-item">
+                    <h4>click_rate</h4>
+                    <div class="freshness-time freshness-stale" id="fresh_click_rate">—</div>
+                </div>
+                <div class="freshness-item">
+                    <h4>engagement_rate</h4>
+                    <div class="freshness-time freshness-stale" id="fresh_engagement_rate">—</div>
+                </div>
+                <div class="freshness-item">
+                    <h4>avg_dwell_time</h4>
+                    <div class="freshness-time freshness-stale" id="fresh_avg_dwell_time">—</div>
+                </div>
+                <div class="freshness-item">
+                    <h4>category_affinity_score</h4>
+                    <div class="freshness-time freshness-stale" id="fresh_category_affinity_score">—</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Live Feature Feed -->
+        <div class="panel" style="grid-column: 1 / -1;">
+            <h2>📡 Live Feature Updates</h2>
+            <div class="event-feed" id="eventFeed">
+                <div style="color:#8b949e;padding:8px;">Waiting for feature updates from Flink...</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const socket = io();
+    let currentEntityId = null;
+    let featureUpdateTimes = {};
+
+    // --- Connection status ---
+    socket.on('connect', () => {
+        document.getElementById('connectionStatus').textContent = 'Connected';
+        document.getElementById('connectionDot').style.background = '#3fb950';
+    });
+    socket.on('disconnect', () => {
+        document.getElementById('connectionStatus').textContent = 'Disconnected';
+        document.getElementById('connectionDot').style.background = '#f85149';
+    });
+
+    // --- Initial state ---
+    socket.on('initial_state', (data) => {
+        updateMetrics(data.metrics || {});
+        populateQuickUsers(data.entities || []);
+    });
+
+    // --- Live feature updates ---
+    socket.on('feature_update', (data) => {
+        // Update live feed
+        addToFeed(data);
+
+        // Update freshness tracker
+        const key = data.feature_name;
+        featureUpdateTimes[key] = new Date();
+
+        // If watching this entity, refresh
+        if (currentEntityId && (
+            data.entity_id === currentEntityId ||
+            data.entity_id.startsWith(currentEntityId + '_')
+        )) {
+            refreshEntityDisplay();
+        }
+    });
+
+    // --- Metrics updates ---
+    socket.on('metrics_update', (data) => {
+        updateMetrics(data);
+    });
+
+    function updateMetrics(m) {
+        if (m.total_features_computed !== undefined)
+            document.getElementById('totalFeatures').textContent = m.total_features_computed.toLocaleString();
+        if (m.features_per_minute !== undefined)
+            document.getElementById('featuresPerMinute').textContent = m.features_per_minute;
+        if (m.late_events_dropped !== undefined)
+            document.getElementById('lateEventsDropped').textContent = m.late_events_dropped;
+        if (m.watermark_lag_seconds !== null && m.watermark_lag_seconds !== undefined)
+            document.getElementById('watermarkLag').textContent = m.watermark_lag_seconds + 's';
+        if (m.pipeline_status)
+            document.getElementById('pipelineStatus').textContent = m.pipeline_status;
+    }
+
+    function addToFeed(data) {
+        const feed = document.getElementById('eventFeed');
+        const now = new Date().toLocaleTimeString();
+        const item = document.createElement('div');
+        item.className = 'event-item';
+        item.innerHTML = `
+            <span class="event-time">${now}</span>
+            <span class="event-entity">${data.entity_id}</span>
+            <span class="event-feature">${data.feature_name}</span>
+            <span class="event-value">${formatValue(data.feature_value)}</span>
+        `;
+        // Keep only last 100 entries
+        if (feed.children.length > 100) feed.removeChild(feed.firstChild);
+        feed.appendChild(item);
+        feed.scrollTop = feed.scrollHeight;
+
+        // Update freshness display
+        const freshId = 'fresh_' + data.feature_name;
+        const freshEl = document.getElementById(freshId);
+        if (freshEl) {
+            freshEl.textContent = 'just now';
+            freshEl.className = 'freshness-time freshness-fresh';
+        }
+    }
+
+    function formatValue(val) {
+        if (typeof val === 'number') return val.toFixed(4);
+        return val;
+    }
+
+    // --- Entity lookup ---
+    function lookupEntity() {
+        const entityId = document.getElementById('entityInput').value.trim();
+        if (!entityId) return;
+        currentEntityId = entityId;
+
+        fetch(`/api/features/${entityId}`)
+            .then(r => r.json())
+            .then(data => renderEntityFeatures(data));
+    }
+
+    document.getElementById('entityInput').addEventListener('keypress', (e) => {
+        if (e.key === 'Enter') lookupEntity();
+    });
+
+    function renderEntityFeatures(data) {
+        const container = document.getElementById('entityResults');
+        if (!data.features || data.features.length === 0) {
+            container.innerHTML = `<p style="color:#8b949e;font-size:0.85rem;">No features found for "${data.entity_id}". The pipeline may still be warming up.</p>`;
+            return;
+        }
+
+        const rows = data.features.map(f => {
+            const freshness = f.freshness_seconds;
+            let badge = '';
+            if (freshness !== null && freshness !== undefined) {
+                if (freshness < 60) badge = `<span class="badge badge-fresh">${freshness}s ago</span>`;
+                else if (freshness < 300) badge = `<span class="badge badge-stale">${Math.round(freshness/60)}m ago</span>`;
+                else badge = `<span class="badge badge-old">${Math.round(freshness/60)}m ago</span>`;
+            }
+            return `<tr>
+                <td>${f.feature_name}</td>
+                <td>${formatValue(f.feature_value)}</td>
+                <td>${badge || '—'}</td>
+                <td style="color:#8b949e;font-size:0.75rem;">${(f.computed_at || '').substring(0,19).replace('T',' ')}</td>
+            </tr>`;
+        }).join('');
+
+        container.innerHTML = `
+            <p style="color:#8b949e;font-size:0.8rem;margin-bottom:8px;">
+                Showing ${data.features.length} feature(s) for <strong style="color:#58a6ff;">${data.entity_id}</strong>
+            </p>
+            <table class="feature-table">
+                <thead><tr><th>Feature</th><th>Value</th><th>Freshness</th><th>Computed At</th></tr></thead>
+                <tbody>${rows}</tbody>
+            </table>`;
+    }
+
+    function refreshEntityDisplay() {
+        if (!currentEntityId) return;
+        fetch(`/api/features/${currentEntityId}`)
+            .then(r => r.json())
+            .then(data => renderEntityFeatures(data));
+    }
+
+    // --- Quick user buttons ---
+    function populateQuickUsers(entities) {
+        const container = document.getElementById('quickUsers');
+        const users = entities.filter(e => e.startsWith('user_')).slice(0, 6);
+        users.forEach(uid => {
+            const btn = document.createElement('button');
+            btn.className = 'quick-btn';
+            btn.textContent = uid;
+            btn.onclick = () => {
+                document.getElementById('entityInput').value = uid;
+                lookupEntity();
+            };
+            container.appendChild(btn);
+        });
+    }
+
+    // Fetch initial entities
+    fetch('/api/entities')
+        .then(r => r.json())
+        .then(data => populateQuickUsers(data.entities || []));
+
+    // Update freshness display every 10 seconds
+    setInterval(() => {
+        const now = new Date();
+        Object.entries(featureUpdateTimes).forEach(([featureName, lastUpdate]) => {
+            const freshId = 'fresh_' + featureName;
+            const el = document.getElementById(freshId);
+            if (el && lastUpdate) {
+                const sec = Math.round((now - lastUpdate) / 1000);
+                if (sec < 60) {
+                    el.textContent = sec + 's ago';
+                    el.className = 'freshness-time freshness-fresh';
+                } else {
+                    el.textContent = Math.round(sec / 60) + 'm ago';
+                    el.className = 'freshness-time freshness-stale';
+                }
+            }
+        });
+    }, 10000);
+</script>
+</body>
+</html>

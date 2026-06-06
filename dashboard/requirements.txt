@@ -1,0 +1,4 @@
+flask==3.0.0
+flask-socketio==5.3.6
+kafka-python==2.0.2
+eventlet==0.33.3
