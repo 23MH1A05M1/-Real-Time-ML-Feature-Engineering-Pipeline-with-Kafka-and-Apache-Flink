@@ -99,7 +99,7 @@ realtime-feature-pipeline/
 
 **1. Clone the repository**
 ```bash
-git clone <your-repo-url>
+git clone https://github.com/23MH1A05M1/-Real-Time-ML-Feature-Engineering-Pipeline-with-Kafka-and-Apache-Flink
 cd realtime-feature-pipeline
 ```
 
